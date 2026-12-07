@@ -5,6 +5,7 @@ These are taken extremely seriously — delivery partner behavior affects platfo
 """
 import re
 from config import LLM
+from rag.retriever import get_rag_context
 
 
 DELIVERY_PARTNER_SYSTEM_PROMPT = """You are SupportFlow's delivery partner complaint specialist.
@@ -83,6 +84,14 @@ def delivery_partner_agent(state: dict) -> dict:
 
     query = state["user_query"]
     severity = classify_dp_severity(query)
+
+    # Retrieval-augmented: pull grounded context from the knowledge base
+    kb_context, kb_sources = get_rag_context(query, categories=["delivery_partner"], k=4)
+    kb_block = (
+        f"KNOWLEDGE BASE CONTEXT (authoritative policy — ground your answer in this, do not contradict it):\n{kb_context}\n"
+        if kb_context else ""
+    )
+
     sentiment_data = state.get("sentiment_data", {})
     tone = sentiment_data.get("tone_modifier", "Be professional and empathetic.")
 
@@ -119,6 +128,7 @@ def delivery_partner_agent(state: dict) -> dict:
 
     prompt = f"""{DELIVERY_PARTNER_SYSTEM_PROMPT}
 
+{kb_block}
 COMPLAINT SEVERITY: {severity.upper()}
 TONE GUIDANCE: {tone}
 {f"CONVERSATION HISTORY:{chr(10)}{history_text}{chr(10)}" if history_text else ""}
@@ -144,6 +154,7 @@ Write your response:"""
 
     return {
         "answer": answer,
+        "retrieved_docs": kb_sources,
         "force_escalate": force_escalate,
         "agent_metadata": {
             "specialized_agent": "delivery_partner_agent",

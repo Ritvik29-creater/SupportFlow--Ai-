@@ -4,6 +4,7 @@ Handles promo codes, cashback, SupportFlow Pro/Gold benefits, subscription issue
 """
 import re
 from config import LLM
+from rag.retriever import get_rag_context
 
 
 COUPON_SYSTEM_PROMPT = """You are SupportFlow's promotions & offers specialist.
@@ -72,6 +73,14 @@ def coupon_offer_agent(state: dict) -> dict:
 
     query = state["user_query"]
     q_lower = query.lower()
+
+    # Retrieval-augmented: pull grounded context from the knowledge base
+    kb_context, kb_sources = get_rag_context(query, categories=["coupons", "subscription"], k=3)
+    kb_block = (
+        f"KNOWLEDGE BASE CONTEXT (authoritative policy — ground your answer in this, do not contradict it):\n{kb_context}\n"
+        if kb_context else ""
+    )
+
     sentiment_data = state.get("sentiment_data", {})
     tone = sentiment_data.get("tone_modifier", "Be friendly and helpful.")
 
@@ -92,6 +101,7 @@ def coupon_offer_agent(state: dict) -> dict:
 
     prompt = f"""{COUPON_SYSTEM_PROMPT}
 
+{kb_block}
 ISSUE TYPE: {issue_type.replace("_", " ").upper()}
 {f"PROMO CODE MENTIONED: {promo_code}" if promo_code else ""}
 TONE GUIDANCE: {tone}
@@ -116,6 +126,7 @@ Write your response:"""
 
     return {
         "answer": answer,
+        "retrieved_docs": kb_sources,
         "agent_metadata": {
             "specialized_agent": "coupon_offer_agent",
             "issue_type": issue_type,

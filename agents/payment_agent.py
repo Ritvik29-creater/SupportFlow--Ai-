@@ -5,6 +5,7 @@ Provides precise, reassuring guidance without requesting sensitive information.
 """
 import re
 from config import LLM
+from rag.retriever import get_rag_context
 
 
 PAYMENT_SYSTEM_PROMPT = """You are SupportFlow's payment & billing specialist.
@@ -112,6 +113,13 @@ def payment_agent(state: dict) -> dict:
     query = state["user_query"]
     ctx = extract_payment_context(query)
 
+    # Retrieval-augmented: pull grounded context from the knowledge base
+    kb_context, kb_sources = get_rag_context(query, categories=["payments", "billing"], k=3)
+    kb_block = (
+        f"KNOWLEDGE BASE CONTEXT (authoritative policy — ground your answer in this, do not contradict it):\n{kb_context}\n"
+        if kb_context else ""
+    )
+
     context_summary = f"Payment issue type: {ctx['issue']}\n"
     if ctx["charged"]:
         context_summary += f"Amount charged: {ctx['charged']}\n"
@@ -131,6 +139,7 @@ def payment_agent(state: dict) -> dict:
 
     prompt = f"""{PAYMENT_SYSTEM_PROMPT}
 
+{kb_block}
 EXTRACTED CONTEXT:
 {context_summary}
 {f"CONVERSATION HISTORY:{chr(10)}{history_text}{chr(10)}" if history_text else ""}
@@ -155,6 +164,7 @@ Write your response:"""
 
     return {
         "answer": answer,
+        "retrieved_docs": kb_sources,
         "agent_metadata": {
             "specialized_agent": "payment_agent",
             "issue_type": ctx["issue"],

@@ -76,6 +76,8 @@ class FallbackRetriever:
         return self
 
 
+_vectorstore = None
+
 try:
     _vectorstore = load_vectorstore()
     retriever = _vectorstore.as_retriever(
@@ -103,4 +105,75 @@ except Exception as _load_err:
     mmr_retriever = FallbackRetriever()
     def get_category_retriever(category: str):
         return FallbackRetriever(category_filter=category)
+
+
+def get_rag_context(query: str, categories=None, k: int = 4, max_chars: int = 2000):
+    """
+    Shared semantic-retrieval helper used by EVERY specialist agent.
+
+    Each agent calls this to pull grounded context from the ChromaDB knowledge
+    base (data/docs) before the LLM writes its answer. This is what makes every
+    agent retrieval-augmented, not just the general rag_agent.
+
+    Args:
+        query: the customer's message (what we semantically search for).
+        categories: optional list of KB folder names to prefer
+                    (e.g. ["payments", "billing"]). If the filtered search finds
+                    nothing, we fall back to an unfiltered search so the agent is
+                    never left without context.
+        k: how many chunks to pull per category.
+        max_chars: hard cap on the returned context length (keeps prompts cheap).
+
+    Returns:
+        (context_str, sources) — the joined document text and the list of source files.
+    """
+    docs = []
+    try:
+        if _vectorstore is not None:
+            if categories:
+                seen = set()
+                for cat in categories:
+                    try:
+                        hits = _vectorstore.similarity_search(query, k=k, filter={"category": cat})
+                    except Exception:
+                        hits = []
+                    for d in hits:
+                        key = (d.metadata.get("source", ""), d.page_content[:60])
+                        if key not in seen:
+                            seen.add(key)
+                            docs.append(d)
+                # Category filter came back empty -> unfiltered semantic search
+                if not docs:
+                    docs = _vectorstore.similarity_search(query, k=k)
+            else:
+                docs = _vectorstore.similarity_search(query, k=k)
+        else:
+            # Vector store failed to load -> keyword fallback retriever
+            docs = retriever.invoke(query)
+    except Exception:
+        try:
+            cat0 = categories[0] if categories else None
+            docs = FallbackRetriever(category_filter=cat0).invoke(query)
+        except Exception:
+            docs = []
+
+    parts, sources, total = [], [], 0
+    for d in docs:
+        txt = (d.page_content or "").strip()
+        if not txt:
+            continue
+        if total + len(txt) > max_chars:
+            txt = txt[: max(0, max_chars - total)]
+        if not txt:
+            break
+        parts.append(txt)
+        src = d.metadata.get("source", "")
+        if src and src not in sources:
+            sources.append(src)
+        total += len(txt)
+        if total >= max_chars:
+            break
+
+    context = "\n\n---\n\n".join(parts)
+    return context, sources
 

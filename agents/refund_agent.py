@@ -14,6 +14,7 @@ Applies realistic, situation-based and restaurant-specific food delivery policie
 import re
 from typing import Dict, Any, Optional, List
 from config import LLM
+from rag.retriever import get_rag_context
 from database.order_service import find_order_by_id, get_recent_orders, process_instant_refund
 from database.restaurant_policies import evaluate_situation_refund, get_restaurant_policy
 
@@ -122,6 +123,15 @@ def refund_agent(state: dict) -> dict:
     query = state["user_query"]
     ctx = extract_context(query, history)
 
+    # Retrieval-augmented: pull grounded refund-policy context from the knowledge base.
+    # NOTE: the exact refund amount/percentage is still decided by the deterministic
+    # policy engine below (evaluate_situation_refund) — RAG only supplies explanation.
+    kb_context, kb_sources = get_rag_context(query, categories=["refunds"], k=4)
+    kb_block = (
+        f"KNOWLEDGE BASE POLICY CONTEXT (use for explanation/wording; the exact amount is fixed by the engine below):\n{kb_context}\n"
+        if kb_context else ""
+    )
+
     # Database lookup
     db_order = None
     if ctx["order_id"]:
@@ -222,6 +232,7 @@ DATABASE ACTION EXECUTED:
 
 {db_context}
 
+{kb_block}
 CUSTOMER MESSAGE: "{query}"
 
 {f"CONVERSATION HISTORY:{chr(10)}{history_text}{chr(10)}" if history_text else ""}
@@ -258,6 +269,7 @@ Respond now:"""
 
     return {
         "answer": answer,
+        "retrieved_docs": kb_sources,
         "agent_metadata": {
             "specialized_agent": "refund_agent",
             "order_id": active_order_id,

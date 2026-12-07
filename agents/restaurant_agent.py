@@ -8,6 +8,7 @@ Handles:
 import re
 from typing import Dict, Any, Optional
 from config import LLM
+from rag.retriever import get_rag_context
 from database.order_service import find_order_by_id, get_recent_orders
 from database.restaurant_service import (
     search_restaurants_and_dishes,
@@ -108,6 +109,13 @@ def restaurant_agent(state: dict) -> dict:
             f"{m['role'].upper()}: {m['content']}" for m in history[-6:]
         )
 
+    # Retrieval-augmented: pull grounded context from the knowledge base
+    kb_context, kb_sources = get_rag_context(query, categories=["restaurants", "food_safety"], k=3)
+    kb_block = (
+        f"KNOWLEDGE BASE CONTEXT (authoritative policy — ground your answer in this, do not contradict it):\n{kb_context}\n"
+        if kb_context else ""
+    )
+
     # 1. Check for Order ID in query or recent conversation
     order_id = None
     match = re.search(r"ORD-[\w\d]+", query, re.IGNORECASE)
@@ -192,6 +200,7 @@ def restaurant_agent(state: dict) -> dict:
 
 {f"DATABASE & CULINARY CONTEXT:{chr(10)}{grounding_context}{chr(10)}" if grounding_context else ""}
 {f"CONVERSATION HISTORY:{chr(10)}{history_text}{chr(10)}" if history_text else ""}
+{kb_block}
 CUSTOMER QUERY: {query}
 COMPLAINT SEVERITY: {severity.upper()}
 
@@ -223,6 +232,7 @@ Write your response directly to the customer:"""
 
     return {
         "answer": answer,
+        "retrieved_docs": kb_sources,
         "force_escalate": force_escalate,
         "agent_metadata": {
             "specialized_agent": "restaurant_agent",

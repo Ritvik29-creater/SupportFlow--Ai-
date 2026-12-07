@@ -4,6 +4,7 @@ Handles account access, app bugs, profile management, and technical issues.
 """
 import re
 from config import LLM
+from rag.retriever import get_rag_context
 
 
 ACCOUNT_APP_SYSTEM_PROMPT = """You are SupportFlow's account & app support specialist.
@@ -63,6 +64,14 @@ def account_app_agent(state: dict) -> dict:
 
     query = state["user_query"]
     q_lower = query.lower()
+
+    # Retrieval-augmented: pull grounded context from the knowledge base
+    kb_context, kb_sources = get_rag_context(query, categories=["account_app", "login"], k=3)
+    kb_block = (
+        f"KNOWLEDGE BASE CONTEXT (authoritative policy — ground your answer in this, do not contradict it):\n{kb_context}\n"
+        if kb_context else ""
+    )
+
     sentiment_data = state.get("sentiment_data", {})
     tone = sentiment_data.get("tone_modifier", "Be professional and helpful.")
 
@@ -83,6 +92,7 @@ def account_app_agent(state: dict) -> dict:
 
     prompt = f"""{ACCOUNT_APP_SYSTEM_PROMPT}
 
+{kb_block}
 ISSUE TYPE: {issue_type.replace("_", " ").upper()}
 TONE GUIDANCE: {tone}
 {f"CONVERSATION HISTORY:{chr(10)}{history_text}{chr(10)}" if history_text else ""}
@@ -106,6 +116,7 @@ Write your response:"""
 
     return {
         "answer": answer,
+        "retrieved_docs": kb_sources,
         "agent_metadata": {
             "specialized_agent": "account_app_agent",
             "issue_type": issue_type,

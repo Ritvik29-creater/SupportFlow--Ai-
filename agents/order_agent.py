@@ -5,6 +5,7 @@ Gives actionable, real-time guidance like a live support agent.
 """
 import re
 from config import LLM
+from rag.retriever import get_rag_context
 
 
 ORDER_SYSTEM_PROMPT = """You are SupportFlow's order tracking & delivery specialist.
@@ -109,6 +110,13 @@ def order_agent(state: dict) -> dict:
     query = state["user_query"]
     ctx = extract_order_context(query, history)
 
+    # Retrieval-augmented: pull grounded context from the knowledge base
+    kb_context, kb_sources = get_rag_context(query, categories=["order_tracking"], k=4)
+    kb_block = (
+        f"KNOWLEDGE BASE CONTEXT (authoritative policy — ground your answer in this, do not contradict it):\n{kb_context}\n"
+        if kb_context else ""
+    )
+
     # Database lookup
     db_order = None
     if ctx["order_id"]:
@@ -165,6 +173,7 @@ RECENT ORDERS FOUND IN CUSTOMER ACCOUNT:
 
 {db_context}
 
+{kb_block}
 EXTRACTED CONTEXT:
 {context_summary}
 {f"CONVERSATION HISTORY:{chr(10)}{history_text}{chr(10)}" if history_text else ""}
@@ -188,6 +197,7 @@ Write your response:"""
 
     return {
         "answer": answer,
+        "retrieved_docs": kb_sources,
         "agent_metadata": {
             "specialized_agent": "order_agent",
             "issue_type": ctx["issue"],

@@ -22,17 +22,18 @@ Unlike basic chatbots, the system enforces **deterministic control**: LLMs gener
 ## 🎯 Key Resume Highlights & Architecture
 
 ### 1. Multi-Agent Orchestration (LangGraph)
-- **Specialized Sub-Agents**: Dedicated agents for `Order Tracking`, `Payments & Billing`, `Refunds & Cancellations`, `Restaurant Inquiries`, and `General Policy RAG`.
+- **Specialized Sub-Agents**: 8 agents — `Order Tracking`, `Payments & Billing`, `Refunds & Cancellations`, `Restaurant & Food Quality`, `Delivery Partner`, `Account & App`, `Coupons & Offers`, and a `General Policy RAG` fallback. A sentiment agent and an LLM intent classifier run first and decide which one handles each message.
 - **Confidence-Aware Routing**: Evaluates response quality (0.0–1.0) with automated 3-way branching:
   - `High (> 0.65)`: Direct grounded response
   - `Medium (0.40 – 0.65)`: Policy context + Clarifying follow-up
   - `Low (< 0.40) / Force Escalate`: Creates support ticket and routes to human queue
 - **Stateful Memory**: Maintains multi-turn conversation context across user queries.
 
-### 2. Policy-Grounded RAG Pipeline (ChromaDB + HuggingFace)
-- **Structured Knowledge Base**: Domain-specific markdown documentation covering refund guarantees, cancellation stages, delivery delays, and dietary guidelines.
-- **Query Rewriting Fallback**: Dynamically rewrites under-specified queries incorporating conversation history before fallback retries.
-- **Grounding Guardrails**: Pre-response verification detecting factual discrepancies or hallucinations before customer delivery.
+### 2. Retrieval-Augmented Agents (ChromaDB + HuggingFace)
+- **RAG in every agent**: Every specialist agent retrieves context from the knowledge base *before* the LLM writes its answer — not just the general RAG agent. See [How RAG Works in Every Agent](#-how-rag-works-in-every-agent).
+- **One shared knowledge base, filtered per agent**: A single ChromaDB index built from `data/docs/`; each agent searches only the folders relevant to it (e.g. the payment agent searches `payments` + `billing`).
+- **Deterministic money logic**: The refund agent uses RAG for policy *explanation* only — the refund amount is computed by a Python policy engine, never by the LLM.
+- **Query Rewriting & Grounding (general RAG agent)**: Rewrites under-specified queries using conversation history, and runs a hallucination check against the retrieved context before answering.
 
 ### 3. PostgreSQL Database & REST API (FastAPI)
 - **7 Relational Models**: `Customers`, `Restaurants`, `Orders`, `Order Items`, `Payments`, `Refunds`, `Support Tickets`.
@@ -102,6 +103,72 @@ Unlike basic chatbots, the system enforces **deterministic control**: LLMs gener
 
 ---
 
+## 🔎 How RAG Works in Every Agent
+
+Every specialist agent follows the same three steps: **retrieve → build prompt → generate**.
+
+```
+Customer message
+   │
+   ▼
+Intent classifier picks ONE specialist agent
+   │
+   ▼
+┌──────────────────────────── inside the agent ────────────────────────────┐
+│ 1. RETRIEVE   get_rag_context(query, categories=[agent's KB folders])     │
+│               → semantic search over ChromaDB, top chunks returned        │
+│ 2. BUILD      prompt = agent rules + KNOWLEDGE BASE CONTEXT               │
+│               + live order data (DB) + extracted details + tone           │
+│ 3. GENERATE   main LLM writes the answer from that prompt                 │
+└───────────────────────────────────────────────────────────────────────────┘
+   │
+   ▼
+Confidence agent → answer | clarify | escalate
+```
+
+### One knowledge base, searched by section
+
+There is **one** ChromaDB index, not one per agent. During ingestion every chunk is tagged with the folder it came from (`metadata.category`), so an agent can ask for only its own sections:
+
+| Agent | Knowledge-base folders searched |
+|---|---|
+| `order_agent` | `order_tracking` |
+| `payment_agent` | `payments`, `billing` |
+| `refund_agent` | `refunds` |
+| `restaurant_agent` | `restaurants`, `food_safety` |
+| `delivery_partner_agent` | `delivery_partner` |
+| `account_app_agent` | `account_app`, `login` |
+| `coupon_offer_agent` | `coupons`, `subscription` |
+| `rag_agent` | all folders (general questions & fallback) |
+
+### The shared helper: `get_rag_context()`
+
+Defined in [`rag/retriever.py`](rag/retriever.py) and called by every specialist agent:
+
+```python
+kb_context, kb_sources = get_rag_context(query, categories=["payments", "billing"], k=3)
+```
+
+- Runs a similarity search per category and de-duplicates the results.
+- Returns the joined context (capped at 2,000 characters to keep prompts cheap) and the list of source files.
+- Each agent puts the context into its prompt as `KNOWLEDGE BASE CONTEXT` and returns the source files as `retrieved_docs`, so you can see which documents grounded an answer.
+
+**Fallbacks, so an agent is never left without context:**
+1. Category search finds nothing → unfiltered search across the whole knowledge base.
+2. ChromaDB fails to load → keyword search over the raw markdown files.
+
+### Why money stays out of the LLM
+
+RAG is good at *explaining* a policy but unreliable at *computing* an exact number. So the refund agent is **hybrid**: RAG supplies the policy wording, while `database/restaurant_policies.py` decides the exact refund percentage and voucher code that get written to the database.
+
+**Example:** *"My pizza arrived cold"* → the refund agent retrieves `refund_policy.md` and `refunds_faq.md` to explain *why* cold food gets a courtesy credit, and the policy engine fixes the amount at **25%**.
+
+### Why the ChromaDB index is not committed
+
+`chroma_db/` is a generated artifact (binary embeddings) and is git-ignored. The markdown in `data/docs/` is the source of truth; rebuild the index any time with `python -m rag.ingestion`. Re-run it after editing any document.
+
+---
+
 ## 📂 Project Directory Structure
 
 ```
@@ -143,7 +210,8 @@ Langgraph-Customer-Support-Multi-Agent/
 ├── database/                      # PostgreSQL Database Layer
 │   ├── models.py                  # SQLAlchemy ORM models (7 tables)
 │   ├── connection.py              # DB engine & session dependency
-│   └── seed.py                    # Demo database populator
+│   ├── seed.py                    # Demo user, orders & demo restaurant menus
+│   └── seed_100_restaurants.py    # 90 more restaurants with menus
 │
 ├── data/docs/                     # RAG Knowledge Base (Markdown)
 │   ├── order_tracking/
@@ -153,7 +221,7 @@ Langgraph-Customer-Support-Multi-Agent/
 │   └── general_support/
 │
 ├── rag/                           # Vector Store & Embedding Pipeline
-│   ├── retriever.py               # ChromaDB retriever instance
+│   ├── retriever.py               # ChromaDB retrievers + get_rag_context() used by every agent
 │   └── ingestion.py               # Document parsing & chunk ingestion
 │
 ├── workers/                       # Redis Background Workers
@@ -195,14 +263,17 @@ cp .env.example .env
 ```
 
 ### 3. Ingest Knowledge Base into ChromaDB
+Run from the project root as a module (so `config` is importable):
 ```bash
-python rag/ingestion.py
+python -m rag.ingestion
 ```
 
-### 4. Seed Demo PostgreSQL Database
+### 4. Seed the Demo Database (SQLite by default)
 ```bash
-python database/seed.py
+python -m database.seed                  # demo user, orders, 3 demo restaurants with menus
+python -m database.seed_100_restaurants  # 90 more restaurants with menus (93 total)
 ```
+> **Windows:** if you see a `UnicodeEncodeError` from emoji output, set UTF-8 first: `set PYTHONUTF8=1` (cmd) or `$env:PYTHONUTF8=1` (PowerShell).
 
 ### 5. Run the Application
 

@@ -12,9 +12,64 @@ import uuid
 from datetime import datetime, timedelta
 from database.connection import engine, SessionLocal, create_tables
 from database.models import (
-    Base, Customer, Restaurant, Order, OrderItem, Payment, Refund, SupportTicket,
+    Base, Customer, Restaurant, MenuItem, Order, OrderItem, Payment, Refund, SupportTicket,
     OrderStatus, PaymentStatus, RefundStatus, TicketStatus, TicketCategory, UserRole
 )
+
+# Menus for the three original demo restaurants (so they can be ordered from on the website).
+# Tuple: (name, price_in_rupees, description, is_veg, emoji)
+DEMO_MENUS = {
+    "Artisan Burger Co.": [
+        ("Double Truffle Smash Burger", 349.0, "Two smashed beef patties, truffle aioli, aged cheddar, brioche bun", False, "🍔"),
+        ("Crispy Chicken Burger", 299.0, "Buttermilk fried chicken, slaw and chipotle mayo", False, "🍗"),
+        ("Smoky Paneer Burger", 259.0, "Grilled paneer steak with smoky BBQ glaze", True, "🍔"),
+        ("Seasoned Waffle Fries", 149.0, "Golden waffle-cut fries with house seasoning", True, "🍟"),
+    ],
+    "Napoli Woodfired Pizza": [
+        ("Margherita D.O.C Pizza", 449.0, "San Marzano tomato, buffalo mozzarella, fresh basil, woodfired", True, "🍕"),
+        ("Pepperoni Diavola", 529.0, "Spicy pepperoni, chilli oil and fior di latte", False, "🍕"),
+        ("Funghi Tartufo", 499.0, "Wild mushrooms, truffle cream and parmesan", True, "🍄"),
+        ("Tiramisu Classico", 229.0, "Espresso-soaked savoiardi layered with mascarpone cream", True, "🍰"),
+    ],
+    "Tokyo Ramen & Bowls": [
+        ("Tonkotsu Ramen", 429.0, "Rich pork bone broth, chashu, ajitama egg, nori", False, "🍜"),
+        ("Spicy Miso Veg Ramen", 379.0, "Miso broth, tofu, corn, bok choy and chilli oil", True, "🍜"),
+        ("Chicken Katsu Bowl", 399.0, "Panko chicken cutlet over rice with katsu sauce", False, "🍱"),
+        ("Edamame with Sea Salt", 179.0, "Steamed young soybeans with flaky sea salt", True, "🫛"),
+    ],
+}
+
+
+def ensure_demo_menus(db=None):
+    """Add menu items to the 3 demo restaurants if they have none. Safe to run repeatedly."""
+    own_session = db is None
+    db = db or SessionLocal()
+    added = 0
+    try:
+        for rest_name, dishes in DEMO_MENUS.items():
+            rest = db.query(Restaurant).filter(Restaurant.name == rest_name).first()
+            if not rest:
+                continue
+            if db.query(MenuItem).filter(MenuItem.restaurant_id == rest.id).count() > 0:
+                continue
+            for name, price, desc, is_veg, emoji in dishes:
+                db.add(MenuItem(
+                    id=f"ITEM-{uuid.uuid4().hex[:8].upper()}",
+                    restaurant_id=rest.id,
+                    name=name,
+                    price=price,
+                    description=desc,
+                    category=rest.cuisine_type or "Main Course",
+                    is_veg=is_veg,
+                    rating=rest.rating or 4.5,
+                    image_emoji=emoji,
+                ))
+                added += 1
+        db.commit()
+        return added
+    finally:
+        if own_session:
+            db.close()
 from api.auth.jwt_handler import hash_password
 
 
@@ -89,6 +144,7 @@ def seed_database():
     )
     db.add_all([rest_1, rest_2, rest_3])
     db.commit()
+    ensure_demo_menus(db)
 
     # 3. Active Order (Out for delivery)
     order_active = Order(
