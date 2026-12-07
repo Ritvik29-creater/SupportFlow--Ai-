@@ -1,5 +1,5 @@
 """
-SupportFlow AI — RAG Agent v2
+SupportFlow AI — General Support Agent
 Retrieves relevant support documentation and generates highly accurate grounded answers.
 Features: MMR retrieval, query rewriting, multi-turn context, grounding check, sentiment-aware tone.
 """
@@ -81,7 +81,7 @@ STRICT RESPONSE RULES:
 ANSWER:"""
 
 
-def rag_agent(state: dict) -> dict:
+def general_support_agent(state: dict) -> dict:
     query = state["user_query"]
     history = state.get("conversation_history", [])
     intent = state.get("intent", "general_support")

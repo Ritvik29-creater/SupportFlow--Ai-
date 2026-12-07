@@ -30,10 +30,10 @@ Unlike basic chatbots, the system enforces **deterministic control**: LLMs gener
 - **Stateful Memory**: Maintains multi-turn conversation context across user queries.
 
 ### 2. Retrieval-Augmented Agents (ChromaDB + HuggingFace)
-- **RAG in every agent**: Every specialist agent retrieves context from the knowledge base *before* the LLM writes its answer — not just the general RAG agent. See [How RAG Works in Every Agent](#-how-rag-works-in-every-agent).
+- **RAG in every agent**: Every specialist agent retrieves context from the knowledge base *before* the LLM writes its answer — not just the general support agent. See [How RAG Works in Every Agent](#-how-rag-works-in-every-agent).
 - **One shared knowledge base, filtered per agent**: A single ChromaDB index built from `data/docs/`; each agent searches only the folders relevant to it (e.g. the payment agent searches `payments` + `billing`).
 - **Deterministic money logic**: The refund agent uses RAG for policy *explanation* only — the refund amount is computed by a Python policy engine, never by the LLM.
-- **Query Rewriting & Grounding (general RAG agent)**: Rewrites under-specified queries using conversation history, and runs a hallucination check against the retrieved context before answering.
+- **Query Rewriting & Grounding (general support agent)**: Rewrites under-specified queries using conversation history, and runs a hallucination check against the retrieved context before answering.
 
 ### 3. PostgreSQL Database & REST API (FastAPI)
 - **7 Relational Models**: `Customers`, `Restaurants`, `Orders`, `Order Items`, `Payments`, `Refunds`, `Support Tickets`.
@@ -69,8 +69,8 @@ Unlike basic chatbots, the system enforces **deterministic control**: LLMs gener
          ┌───────────────┬──────────────────┼───────────────┬───────────────┐
          ▼               ▼                  ▼               ▼               ▼
    ┌───────────┐   ┌───────────┐      ┌───────────┐   ┌───────────┐   ┌───────────┐
-   │🛵 Order   │   │💳 Payment │      │💰 Refund  │   │🍽️ Rest.   │   │📚 Policy  │
-   │  Agent    │   │  Agent    │      │  Agent    │   │  Agent    │   │ RAG Agent │
+   │🛵 Order   │   │💳 Payment │      │💰 Refund  │   │🍽️ Rest.   │   │📚 General │
+   │  Agent    │   │  Agent    │      │  Agent    │   │  Agent    │   │  Agent    │
    └─────┬─────┘   └─────┬─────┘      └─────┬─────┘   └─────┬─────┘   └─────┬─────┘
          └───────────────┴──────────────────┼───────────────┴───────────────┘
                                             │
@@ -139,7 +139,7 @@ There is **one** ChromaDB index, not one per agent. During ingestion every chunk
 | `delivery_partner_agent` | `delivery_partner` |
 | `account_app_agent` | `account_app`, `login` |
 | `coupon_offer_agent` | `coupons`, `subscription` |
-| `rag_agent` | all folders (general questions & fallback) |
+| `general_support_agent` | all folders (general questions & fallback) |
 
 ### The shared helper: `get_rag_context()`
 
@@ -196,7 +196,7 @@ Langgraph-Customer-Support-Multi-Agent/
 │   ├── payment_agent.py           # Billing, invoices & duplicate charges
 │   ├── refund_agent.py            # Policy-compliant refund assistance
 │   ├── restaurant_agent.py        # Menus, hours & allergen queries
-│   ├── rag_agent.py               # Document retrieval & context grounding
+│   ├── general_support_agent.py   # General questions & fallback (MMR retrieval + grounding)
 │   ├── confidence_agent.py        # Multi-factor score evaluation & routing
 │   ├── clarification_agent.py     # Targeted intent-aware clarification
 │   ├── escalation_agent.py        # Ticket creation & SLA metadata

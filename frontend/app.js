@@ -55,8 +55,8 @@ const INTENT_META = {
   account_app:         { icon: "📱", label: "Account & App",       agent: "App Agent",          color: "#8b5cf6" },
   coupon_offer:        { icon: "🎟️", label: "Coupon & Offers",     agent: "Offers Agent",       color: "#ec4899" },
   visual_verification: { icon: "📸", label: "Visual Verification", agent: "Vision Agent",       color: "#a855f7" },
-  general_support:     { icon: "📚", label: "General Support",     agent: "RAG Agent",          color: "#94a3b8" },
-  unknown:             { icon: "❓", label: "Analyzing...",         agent: "RAG Agent",          color: "#94a3b8" },
+  general_support:     { icon: "📚", label: "General Support",     agent: "General Support Agent",color: "#94a3b8" },
+  unknown:             { icon: "❓", label: "Analyzing...",         agent: "General Support Agent",color: "#94a3b8" },
 };
 
 const SENTIMENT_META = {

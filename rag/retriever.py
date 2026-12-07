@@ -113,7 +113,7 @@ def get_rag_context(query: str, categories=None, k: int = 4, max_chars: int = 20
 
     Each agent calls this to pull grounded context from the ChromaDB knowledge
     base (data/docs) before the LLM writes its answer. This is what makes every
-    agent retrieval-augmented, not just the general rag_agent.
+    agent retrieval-augmented, not just the general_support_agent.
 
     Args:
         query: the customer's message (what we semantically search for).

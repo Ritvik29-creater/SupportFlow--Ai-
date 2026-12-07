@@ -6,7 +6,7 @@ Flow:
   sentiment → intent → specialized_agent → confidence → [answer | clarify | escalate]
 
 Specialized agents:
-  order_agent | payment_agent | refund_agent | restaurant_agent | rag_agent |
+  order_agent | payment_agent | refund_agent | restaurant_agent | general_support_agent |
   delivery_partner_agent | account_app_agent | coupon_offer_agent
 """
 from langgraph.graph import StateGraph, END
@@ -14,7 +14,7 @@ from langgraph.graph import StateGraph, END
 from core.state import SupportState
 from agents.sentiment_agent import sentiment_agent
 from agents.intent_agent import intent_agent
-from agents.rag_agent import rag_agent
+from agents.general_support_agent import general_support_agent
 from agents.order_agent import order_agent
 from agents.payment_agent import payment_agent
 from agents.refund_agent import refund_agent
@@ -30,7 +30,7 @@ from agents.escalation_agent import escalation_agent
 def route_by_intent(state: SupportState) -> str:
     """
     Route to a specialized agent based on detected intent.
-    Falls back to rag_agent for general_support or unknown.
+    Falls back to general_support_agent for general_support or unknown.
     """
     intent = state.get("intent", "unknown")
     routing_map = {
@@ -41,10 +41,10 @@ def route_by_intent(state: SupportState) -> str:
         "delivery_partner":  "delivery_partner_agent",
         "account_app":       "account_app_agent",
         "coupon_offer":      "coupon_offer_agent",
-        "general_support":   "rag_agent",
-        "unknown":           "rag_agent",
+        "general_support":   "general_support_agent",
+        "unknown":           "general_support_agent",
     }
-    return routing_map.get(intent, "rag_agent")
+    return routing_map.get(intent, "general_support_agent")
 
 
 def route_by_confidence(state: SupportState) -> str:
@@ -62,7 +62,7 @@ def build_graph():
     graph.add_node("intent", intent_agent)
 
     # Specialized domain agents
-    graph.add_node("rag_agent", rag_agent)
+    graph.add_node("general_support_agent", general_support_agent)
     graph.add_node("order_agent", order_agent)
     graph.add_node("payment_agent", payment_agent)
     graph.add_node("refund_agent", refund_agent)
@@ -94,13 +94,13 @@ def build_graph():
             "delivery_partner_agent":    "delivery_partner_agent",
             "account_app_agent":         "account_app_agent",
             "coupon_offer_agent":        "coupon_offer_agent",
-            "rag_agent":                 "rag_agent",
+            "general_support_agent":                 "general_support_agent",
         },
     )
 
     # ─── All specialized agents → confidence check ────────────────────────────
     for agent in [
-        "rag_agent", "order_agent", "payment_agent", "refund_agent",
+        "general_support_agent", "order_agent", "payment_agent", "refund_agent",
         "restaurant_agent", "delivery_partner_agent", "account_app_agent",
         "coupon_offer_agent",
     ]:
